@@ -18,17 +18,17 @@ class Address(metaclass=PoolMeta):
     @classmethod
     def __setup__(cls):
         super(Address, cls).__setup__()
-        cls.postal_code.readonly = True
-        cls.city.readonly = True
-        eval_location = Bool(Eval('location'))
-        if cls.country.states.get('readonly'):
-            cls.country.states['readonly'] |= eval_location
+        cls.postal_code.states['editable'] = False
+        cls.city.states['editable'] = False
+        no_location = ~Bool(Eval('location'))
+        if 'editable' in cls.country.states:
+            cls.country.states['editable'] &= no_location
         else:
-            cls.country.states['readonly'] = eval_location
-        if cls.subdivision.states.get('readonly'):
-            cls.subdivision.states['readonly'] = eval_location
+            cls.country.states['editable'] = no_location
+        if 'editable' in cls.subdivision.states:
+            cls.subdivision.states['editable'] &= no_location
         else:
-            cls.subdivision.states['readonly'] = eval_location
+            cls.subdivision.states['editable'] = no_location
 
     @classmethod
     def __register__(cls, module):
