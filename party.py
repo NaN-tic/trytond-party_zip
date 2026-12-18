@@ -3,6 +3,7 @@
 from trytond.model import fields
 from trytond.pool import PoolMeta, Pool
 from trytond.pyson import Eval, If, Bool
+from trytond.tools.domain_inversion import eval_domain
 
 
 class Address(metaclass=PoolMeta):
@@ -13,6 +14,7 @@ class Address(metaclass=PoolMeta):
                 ()),
             If(Bool(Eval('subdivision')),
                 ('subdivision', '=', Eval('subdivision', -1)), ()),
+            ('valid_for_address', '=', True),
             ])
 
     @classmethod
@@ -41,7 +43,6 @@ class Address(metaclass=PoolMeta):
     def update_location_values(values):
         pool = Pool()
         PostalCode = pool.get('country.postal_code')
-        Types = pool.get('party.address.subdivision_type')
 
         values = values.copy()
         if 'location' in values:
@@ -54,13 +55,14 @@ class Address(metaclass=PoolMeta):
                 # set country_zip, zip and city to NULL
                 if postal_codes:
                     postal_code, = postal_codes
-                    subdivision_types = Types.get_types(postal_code.country) or []
                     values['postal_code'] = postal_code.postal_code
                     values['city'] = postal_code.city
                     values['country'] = postal_code.country.id
+                    if not postal_code.valid_for_address:
+                        # Keep the address details without an invalid link.
+                        values['location'] = None
                     values['subdivision'] = (postal_code.subdivision.id
-                        if postal_code.subdivision
-                            and postal_code.subdivision.type in subdivision_types
+                        if values['location'] and postal_code.subdivision
                         else None)
                     return values
                 else:
@@ -89,19 +91,12 @@ class Address(metaclass=PoolMeta):
 
     @fields.depends('location')
     def on_change_location(self):
-        pool = Pool()
-        Types = pool.get('party.address.subdivision_type')
-
         if self.location:
-            subdivision_types = Types.get_types(self.location.country)
             self.postal_code = self.location.postal_code
             self.city = self.location.city
             self.country = self.location.country
-            subdivision = self.location.subdivision
             self.subdivision = (self.location.subdivision
-                if subdivision and not subdivision_types
-                    or subdivision and subdivision.type in subdivision_types
-                else None)
+                if self.location.valid_for_address else None)
         else:
             self.postal_code = None
             self.city = None
@@ -109,6 +104,39 @@ class Address(metaclass=PoolMeta):
 
 class PostalCode(metaclass=PoolMeta):
     __name__ = 'country.postal_code'
+
+    valid_for_address = fields.Function(
+        fields.Boolean("Valid for Address"),
+        'get_valid_for_address', searcher='search_valid_for_address')
+
+    def get_valid_for_address(self, name):
+        Types = Pool().get('party.address.subdivision_type')
+        types = Types.get_types(self.country)
+        return not types or bool(
+            self.subdivision and self.subdivision.type in types)
+
+    @classmethod
+    def search_valid_for_address(cls, name, clause):
+        Types = Pool().get('party.address.subdivision_type')
+        valid = eval_domain(clause, {name: True})
+        invalid = eval_domain(clause, {name: False})
+        if valid == invalid:
+            return [] if valid else [('id', '=', None)]
+
+        domain = ['OR']
+        countries = []
+        for rule in Types.search([]):
+            if rule.types:
+                countries.append(rule.country_code)
+                domain.append([
+                        ('country.code', '=', rule.country_code),
+                        ('subdivision.type', 'in', rule.types),
+                        ])
+        domain.append(('country.code', 'not in', countries))
+        domain.append(('country.code', '=', None))
+        if valid:
+            return domain
+        return [('id', 'not in', cls.search(domain, order=[], query=True))]
 
     def get_rec_name(self, name):
         res = []
