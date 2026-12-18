@@ -13,6 +13,10 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 "X-Generator: Lokalize 22.12.3\n"
 
+msgctxt "field:country.postal_code,valid_for_address:"
+msgid "Valid for Address"
+msgstr "Válido para direcciones"
+
 msgctxt "field:party.address,location:"
 msgid "Location"
 msgstr "Ubicación"
